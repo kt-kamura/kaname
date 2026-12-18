@@ -70,6 +70,7 @@ with sync_playwright() as p:
 
     f = home()
     check("起動", f.locator(".site").count() == 8)
+    check("入れたばかりなら更新の知らせは出さない", f.inner_text("#msg") == "")
     f.locator("#welcome-skip").tap()
 
     # 開く・検索
@@ -170,6 +171,9 @@ with sync_playwright() as p:
     remote.update(make_release("99.0.0", index_html=('<div id="home">', '<div id="home" data-new="1">'))); update()
     f = home()
     check("更新: 次に開くと新しい版", f.evaluate("kaname.version") == "99.0.0" and f.locator("[data-new]").count() == 1)
+    check("更新: 届いたことを知らせる", f.inner_text("#msg") == "99.0.0 に更新しました", f.inner_text("#msg"))
+    f = home()
+    check("更新: 知らせるのは一度だけ", f.inner_text("#msg") == "")
     check("更新: 登録したサイトは残る", "メルカリ" in f.evaluate("state.sites.map(s=>s.name)"))
     ctx.set_offline(True); f = home()
     check("電波がなくても開く", f.evaluate("kaname.version") == "99.0.0")

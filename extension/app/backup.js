@@ -78,4 +78,9 @@ $('check-update').addEventListener('click', async () => {
     : r.needsInstall ? '新しい版は、拡張機能のZIPの入れ直しが必要です'
     : r.version === kaname.version ? '最新です' : `${r.version} を用意しました。次に新しいタブを開くと切り替わります`);
 });
+// 更新が届いて最初に開いたときだけ知らせる（入れたばかりのときは出さない）
+if (localStorage.getItem('version') !== kaname.version) {
+  if (localStorage.getItem('home') !== null) say(`${kaname.version} に更新しました`);
+  try { localStorage.setItem('version', kaname.version); } catch {}
+}
 kaname.ready();

@@ -1,5 +1,5 @@
 {
-  "version": "1.0.0",
+  "version": "1.0.1",
   "shell": 1,
   "order": [
     "data.js",
@@ -15,6 +15,6 @@
     "core.js": "0484f25bd4029d069d4930152ff0187a07b3fcd21002980725e4e1964f64f55b",
     "history.js": "82a954dff6f0f26d32b798c2395c81e79ff7345c0c3f4687e25d536a9d6c96cd",
     "app.js": "9b480474f5c2e0d40790a4b83a10d36227d9ad7136329f2f0aa8969f13312931",
-    "backup.js": "562397aaca51ae13c0eb60bc67734d0b70f76f6bbdb569606992ed1cd6d443b6"
+    "backup.js": "9dd55bc5f27e32fcd2884de8c644983e88c9256f3f87608751586fa311351cfe"
   }
 }
