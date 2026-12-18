@@ -1,0 +1,114 @@
+<div id="wall" aria-hidden="true"></div>
+<div id="home">
+  <button type="button" id="open-settings" aria-label="設定"></button>
+  <div id="clock" hidden><time id="time"></time><p id="date"></p></div>
+  <nav id="sites" aria-label="よく使うサイト"></nav>
+  <div id="suggest" aria-label="候補" hidden></div>
+  <div id="welcome" hidden><button type="button" id="welcome-load">前の設定を読み込む</button><button type="button" id="welcome-skip">はじめから使う</button></div>
+  <p id="msg" role="status"></p>
+  <form id="search">
+    <button type="button" id="engine" aria-haspopup="true" aria-expanded="false"></button>
+    <div id="field">
+      <div id="ghost" aria-hidden="true"><span id="typed"></span><span id="rest"></span></div>
+      <input id="q" type="text" inputmode="search" enterkeyhint="go" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="検索またはURL">
+    </div>
+    <button type="button" id="paste" aria-label="コピーした文字で検索"></button>
+    <button type="submit" id="go" aria-label="検索" hidden></button>
+  </form>
+</div>
+<div id="wheel" hidden></div>
+
+<dialog id="add-dialog" aria-labelledby="add-title">
+  <div class="head"><h2 id="add-title">サイトを追加</h2><button type="button" data-close class="primary small">完了</button></div>
+  <div class="inline"><input id="add-q" type="text" autocapitalize="off" autocomplete="off" placeholder="サイト名かURL" aria-label="サイト名かURL"><button type="button" id="add-paste">貼り付け</button></div>
+  <p id="add-msg" role="status"></p>
+  <div id="add-list"></div>
+</dialog>
+
+<dialog id="site-dialog" aria-labelledby="site-title">
+  <form id="site-form">
+    <h2 id="site-title">サイトを編集</h2>
+    <label>名前<input id="site-name" type="text" autocomplete="off"></label>
+    <label>URL<input id="site-url" type="text" inputmode="url" autocapitalize="off" autocomplete="off"></label>
+    <p id="site-error" class="error" role="alert"></p>
+    <fieldset><legend>アイコン（左端はサイト本来のもの）</legend><div id="site-icons"></div></fieldset>
+    <div class="row">
+      <button type="button" id="site-left">前へ移動</button>
+      <button type="button" id="site-right">後ろへ移動</button>
+      <button type="button" id="site-delete" class="danger">削除</button>
+    </div>
+    <div class="row"><button type="button" data-close>キャンセル</button><button type="submit" class="primary">保存</button></div>
+  </form>
+</dialog>
+
+<dialog id="settings" aria-labelledby="settings-title">
+  <div class="head"><h2 id="settings-title">設定</h2><button type="button" data-close class="primary small">閉じる</button></div>
+  <div id="tabs" class="row" role="tablist">
+    <button type="button" role="tab" data-tab="look">見た目</button>
+    <button type="button" role="tab" data-tab="find">検索</button>
+    <button type="button" role="tab" data-tab="site">サイト</button>
+    <button type="button" role="tab" data-tab="keep">保存</button>
+  </div>
+  <section data-panel="look">
+    <fieldset><legend>背景の色</legend><div id="set-bg" class="swatches"></div></fieldset>
+    <fieldset><legend>背景の画像</legend>
+      <div class="row"><button type="button" id="wall-pick">画像を選ぶ</button><button type="button" id="wall-clear">画像を外す</button></div>
+      <input id="wall-file" type="file" accept="image/*" hidden>
+      <label id="dim-row" class="slider">画像の暗さ<input id="dim" type="range" min="0" max="85" step="5"></label>
+    </fieldset>
+    <fieldset><legend>並べ方</legend><div id="set-layout" class="row"></div></fieldset>
+    <fieldset><legend>表示</legend><div id="set-show" class="checks"></div></fieldset>
+  </section>
+  <section data-panel="find">
+    <fieldset><legend>いつもの検索エンジン</legend><div id="set-default" class="choices"></div>
+      <details id="custom"><summary>一覧にないものを追加</summary>
+        <form id="custom-form">
+          <label>名前<input id="custom-name" type="text" autocomplete="off"></label>
+          <label>検索URL（検索語の部分を %s に）<input id="custom-url" type="text" inputmode="url" autocapitalize="off" autocomplete="off" placeholder="https://example.com/search?q=%s"></label>
+          <p id="custom-error" class="error" role="alert"></p>
+          <div class="row"><button type="submit">追加して使う</button></div>
+        </form>
+        <div id="custom-list"></div>
+      </details>
+    </fieldset>
+    <fieldset><legend>候補</legend><div id="set-history" class="checks one"></div>
+      <p id="history-state" class="hint"></p>
+      <details id="hidden"><summary>候補に出さないサイト</summary>
+        <form id="hidden-form"><div class="inline"><input id="hidden-host" type="text" inputmode="url" autocapitalize="off" autocomplete="off" placeholder="example.com" aria-label="候補に出さないサイト"><button type="submit">追加</button></div></form>
+        <p id="hidden-error" class="error" role="alert"></p>
+        <div id="hidden-list"></div>
+      </details>
+    </fieldset>
+    <fieldset><legend>左のアイコンを長押ししたとき</legend><div id="set-wheel" class="row"></div><p id="wheel-hint" class="hint"></p></fieldset>
+    <fieldset><legend>切り替えられる検索先</legend><div id="set-engines" class="checks"></div></fieldset>
+  </section>
+  <section data-panel="site">
+    <div id="site-list"></div>
+    <div class="row"><button type="button" id="add-open">サイトを追加</button><button type="button" id="icons-reload">アイコンを取り直す</button></div>
+    <p class="hint">サイトを開いているときに、ブラウザのメニューからこの拡張機能を押しても追加できます。</p>
+    <fieldset><legend>このホームのURL</legend>
+      <p class="hint">起動時に標準のホームが出るときは、ブラウザの「ホームページ」設定に貼り付けてください。</p>
+      <button type="button" id="copy-url" class="wide">URLをコピー</button>
+    </fieldset>
+  </section>
+  <section data-panel="keep">
+    <fieldset><legend>新しい版に入れ替える前に</legend>
+      <p class="hint">サイト、検索先、見た目、壁紙、アイコンを1つのファイルに保存します。閲覧履歴は入りません。</p>
+      <button type="button" id="backup" class="wide primary">設定をファイルに保存</button>
+    </fieldset>
+    <fieldset><legend>入れ替えたあとに</legend>
+      <p class="hint">今の設定は、ファイルの内容に置き換わります。</p>
+      <button type="button" id="restore" class="wide">ファイルから読み込む</button>
+    </fieldset>
+    <fieldset><legend>ファイルがうまく使えないとき</legend>
+      <p class="hint">文字としてコピーして、メモアプリなどに貼っておけます（壁紙は入りません）。</p>
+      <div class="row"><button type="button" id="backup-copy">コピーする</button><button type="button" id="restore-paste">貼り付けて読み込む</button></div>
+    </fieldset>
+    <fieldset><legend>更新</legend>
+      <p id="version" class="hint"></p>
+      <button type="button" id="check-update" class="wide">新しい版を確認</button>
+    </fieldset>
+    <input id="restore-file" type="file" hidden>
+  </section>
+  <p id="settings-msg" role="status"></p>
+</dialog>
