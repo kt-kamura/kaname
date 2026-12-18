@@ -2,6 +2,7 @@
 <div id="home">
   <button type="button" id="open-settings" aria-label="設定"></button>
   <div id="clock" hidden><time id="time"></time><p id="date"></p></div>
+  <p id="arrange-hint" role="status" hidden></p>
   <nav id="sites" aria-label="よく使うサイト"></nav>
   <div id="suggest" aria-label="候補" hidden></div>
   <div id="welcome" hidden><button type="button" id="welcome-load">前の設定を読み込む</button><button type="button" id="welcome-skip">はじめから使う</button></div>
@@ -32,12 +33,28 @@
     <label>URL<input id="site-url" type="text" inputmode="url" autocapitalize="off" autocomplete="off"></label>
     <p id="site-error" class="error" role="alert"></p>
     <fieldset><legend>アイコン（左端はサイト本来のもの）</legend><div id="site-icons"></div></fieldset>
+    <label id="site-group-row">フォルダ<select id="site-group"></select></label>
     <div class="row">
       <button type="button" id="site-left">前へ移動</button>
       <button type="button" id="site-right">後ろへ移動</button>
       <button type="button" id="site-delete" class="danger">削除</button>
     </div>
     <div class="row"><button type="button" data-close>キャンセル</button><button type="submit" class="primary">保存</button></div>
+  </form>
+</dialog>
+
+<dialog id="folder-dialog" aria-labelledby="folder-title">
+  <form id="folder-form">
+    <h2 id="folder-title"></h2>
+    <label>名前<input id="folder-name" type="text" autocomplete="off" maxlength="16"></label>
+    <fieldset><legend>入れるサイト</legend><div id="folder-sites" class="checks one"></div></fieldset>
+    <p id="folder-error" class="error" role="alert"></p>
+    <div id="folder-move" class="row">
+      <button type="button" id="folder-left">前へ移動</button>
+      <button type="button" id="folder-right">後ろへ移動</button>
+      <button type="button" id="folder-delete" class="danger">解除</button>
+    </div>
+    <div class="row bottom"><button type="button" data-close>キャンセル</button><button type="submit" class="primary">保存</button></div>
   </form>
 </dialog>
 
@@ -84,7 +101,9 @@
   </section>
   <section data-panel="site">
     <div id="site-list"></div>
-    <div class="row"><button type="button" id="add-open">サイトを追加</button><button type="button" id="icons-reload">アイコンを取り直す</button></div>
+    <div class="row"><button type="button" id="add-open">サイトを追加</button><button type="button" id="folder-new">フォルダを作る</button></div>
+    <div class="row"><button type="button" id="arrange-start">並べ替える</button></div>
+    <div class="row"><button type="button" id="icons-reload">アイコンを取り直す</button></div>
     <p class="hint">サイトを開いているときに、ブラウザのメニューからこの拡張機能を押しても追加できます。</p>
     <fieldset><legend>このホームのURL</legend>
       <p class="hint">起動時に標準のホームが出るときは、ブラウザの「ホームページ」設定に貼り付けてください。</p>

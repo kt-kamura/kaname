@@ -38,22 +38,235 @@ function onHold(node, run) {
   node.addEventListener('contextmenu', e => { e.preventDefault(); if (!held) fire(); });
   node.addEventListener('click', e => { if (held) { e.preventDefault(); held = false; } });
 }
-/* 指を離した瞬間に開く。クリックの判定（端末によっては最大0.3秒待つ）を待たない */
-function quickTap(a) {
-  let from = null;
-  a.addEventListener('pointerdown', e => { from = e.pointerType === 'touch' && e.isPrimary ? { x: e.clientX, y: e.clientY, t: e.timeStamp } : null; });
-  a.addEventListener('pointercancel', () => { from = null; });
-  a.addEventListener('pointerup', e => {
-    if (!from || e.timeStamp - from.t > 450 || Math.hypot(e.clientX - from.x, e.clientY - from.y) > 12) return;
-    from = null;
-    opening(a);
-    kaname.open(a.href);
+/* ---------- 指の動き ----------
+   軽く押す      → サイトを開く / フォルダを開く
+   すべらせる    → フォルダなら、開いてそのまま選ぶ
+   押したまま待つ → 並べ替えモードに入り、そのまま運べる
+   並べ替えモードでは、軽く押すと編集、動かすと移動、重ねるとフォルダ */
+const HOLD = 450, SLOP = 10, ONTO = 26, DWELL = 90, REST = 150;
+let press = null, arranging = false, skipClick = false, dirty = false;
+const center = n => { const b = n.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; };
+const far = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+
+function attach(node, slot) {
+  node.entry = slot;
+  node.addEventListener('pointerdown', e => {
+    if (e.button !== 0 || !e.isPrimary) return;
+    press = { node, slot, id: e.pointerId, touch: e.pointerType !== 'mouse', x: e.clientX, y: e.clientY, mode: 'wait' };
+    if (!arranging) press.timer = setTimeout(() => {
+      press.mode = 'held';
+      press.x = press.lastX ?? press.x; press.y = press.lastY ?? press.y;
+      startArrange();
+      navigator.vibrate?.(15);
+    }, HOLD);
   });
-  a.addEventListener('click', e => {
-    if (e.defaultPrevented) return;
-    if (a.classList.contains('opening')) e.preventDefault(); else opening(a);
+  node.addEventListener('click', e => {
+    if (skipClick) { e.preventDefault(); e.stopPropagation(); return; }
+    if (arranging) { e.preventDefault(); if (slot.folder) openFolderDialog(slot.folder); else openSite(state.sites.indexOf(slot.items[0])); return; }
+    if (slot.folder) showFolder(slot.folder, node);
+    else if (node.classList.contains('opening')) e.preventDefault();
+    else opening(node);
   });
 }
+addEventListener('pointermove', e => {
+  if (!press || e.pointerId !== press.id) return;
+  const at = { x: e.clientX, y: e.clientY };
+  press.lastX = at.x; press.lastY = at.y;
+  if (press.mode === 'wait' || press.mode === 'held') {
+    if (far(at, press) < SLOP) return;
+    clearTimeout(press.timer);
+    if (arranging) pickUp();
+    else if (press.slot.folder && press.touch) { press.mode = 'slide'; showFolder(press.slot.folder, press.node, press.node); }
+    else { press = null; return; }
+  }
+  if (press.mode === 'slide') aimAt(at);
+  if (press.mode === 'carry') carryTo(at);
+});
+// 運んでいる間は、一覧をスクロールさせない
+addEventListener('touchmove', e => { if (press && press.mode !== 'wait') e.preventDefault(); }, { passive: false });
+for (const type of ['pointerup', 'pointercancel']) addEventListener(type, e => {
+  if (!press || e.pointerId !== press.id) return;
+  const p = press, ok = type === 'pointerup';
+  clearTimeout(p.timer);
+  if (p.mode !== 'wait') { skipClick = true; setTimeout(() => { skipClick = false; }, 80); }
+  if (p.mode === 'slide') endSlide(ok);
+  else if (p.mode === 'carry') putDown(ok);
+  else if (ok && p.mode === 'wait' && !arranging && p.touch && !p.slot.folder) {
+    // 指を離した瞬間に開く。クリックの判定（端末によっては最大0.3秒待つ）を待たない
+    opening(p.node);
+    kaname.open(p.node.href);
+  }
+  press = null;
+  if (dirty) { dirty = false; renderSites(); }
+});
+$('sites').addEventListener('contextmenu', e => { e.preventDefault(); if (!press && !arranging && e.target.closest('.site')) startArrange(); });
+
+/* フォルダからすべらせて選ぶ */
+function aimAt(at) {
+  const hit = document.elementFromPoint(at.x, at.y)?.closest('.site');
+  if (hit === press.aim) return;
+  press.aim?.classList.remove('aim');
+  press.aim = hit && !hit.classList.contains('held') ? hit : null;
+  press.aim?.classList.add('aim');
+  if (press.aim) navigator.vibrate?.(6);
+}
+function endSlide(ok) {
+  const { node, aim } = press;
+  node.remove();
+  aim?.classList.remove('aim');
+  if (!ok || !aim) return; // 何もない所で離したら、開いたままにする
+  if (aim.classList.contains('back')) hideFolder();
+  else if (aim.classList.contains('add')) openAdd(openFolder);
+  else { opening(aim); kaname.open(aim.href); }
+}
+
+/* 並べ替えモード */
+function startArrange() {
+  if (arranging) return;
+  arranging = true;
+  if (!press) renderSites(); else dressArrange();
+  watchBack(stopArrange);
+}
+// 指が乗っている部品を作り直さずに、見た目だけモードに変える
+function dressArrange() {
+  $('sites').classList.add('arranging');
+  $('sites').querySelector('.back')?.remove();
+  const pivot = pivotNode();
+  if (pivotAt) { pivot.style.left = `${pivotAt.x}px`; pivot.style.top = `${pivotAt.y}px`; }
+  $('sites').append(pivot);
+  showHint();
+}
+function showHint() {
+  $('arrange-hint').hidden = !arranging;
+  $('arrange-hint').textContent = openFolder !== null ? '動かして並べ替え。× まで運ぶとフォルダの外へ。押すと編集'
+    : foldersOn() ? '動かして並べ替え。重ねるとフォルダ。押すと編集' : '動かして並べ替え。押すと編集';
+}
+function stopArrange() {
+  if (!arranging) return;
+  arranging = false;
+  unwatchBack();
+  $('arrange-hint').hidden = true;
+  renderSites();
+  if (openFolder !== null) watchBack(hideFolder);
+}
+function pickUp() {
+  const nodes = [...$('sites').querySelectorAll('.site')].filter(n => n.entry);
+  const box = $('sites').getBoundingClientRect();
+  nodes.sort((a, b) => (+a.style.order || 0) - (+b.style.order || 0));
+  Object.assign(press, { mode: 'carry', want: null, rest: press, over: null, seq: nodes, spots: nodes.map(center), box, fan: $('sites').classList.contains('fan') });
+  const ghost = press.node.cloneNode(true);
+  ghost.id = 'carry';
+  ghost.removeAttribute('style'); ghost.removeAttribute('href');
+  const size = press.node.getBoundingClientRect();
+  ghost.style.width = `${press.node.offsetWidth || size.width}px`; ghost.style.height = `${press.node.offsetHeight || size.height}px`;
+  ghost.style.position = 'fixed';
+  const holder = el('div', { id: 'carry-box', className: $('sites').classList.contains('many') ? 'many' : '' }, ghost);
+  $('home').append(holder);
+  press.ghost = ghost;
+  press.node.classList.add('gap');
+}
+function settle() {
+  press.seq.forEach((n, i) => {
+    if (press.fan) { n.style.left = `${press.spots[i].x - press.box.left}px`; n.style.top = `${press.spots[i].y - press.box.top}px`; }
+    else n.style.order = i;
+  });
+}
+function setOnto(target) {
+  if (press.over === target) return;
+  clearTimeout(press.dwell);
+  press.over?.classList.remove('onto');
+  press.over = target;
+  if (!target) return;
+  const mark = () => { if (press?.over !== target) return; target.classList.add('onto'); navigator.vibrate?.(10); };
+  // 通り過ぎるたびに光らないよう、ひと呼吸おく
+  if (target.classList.contains('back')) mark(); else press.dwell = setTimeout(mark, DWELL);
+}
+function carryTo(at) {
+  press.ghost.style.left = `${at.x}px`; press.ghost.style.top = `${at.y}px`;
+  const { seq, spots, node } = press, mine = seq.indexOf(node);
+  const pivot = $('sites').querySelector('.back');
+  const stay = () => { clearTimeout(press.shift); press.want = null; };
+  if (openFolder !== null && pivot && far(at, center(pivot)) < 40) { stay(); setOnto(pivot); return; }
+  let near = 0;
+  spots.forEach((s, i) => { if (far(at, s) < far(at, spots[near])) near = i; });
+  if (near === mine || far(at, spots[near]) > 80) { stay(); setOnto(null); return; }
+  const canMerge = foldersOn() && openFolder === null && !press.slot.folder;
+  if (canMerge && far(at, spots[near]) < ONTO) { stay(); setOnto(seq[near]); return; }
+  setOnto(null);
+  if (canMerge && far(at, spots[near]) < ONTO + 6) return; // 境目で行ったり来たりしないように
+  // アイコンのどちら側にいるかで、前か後ろに入れる
+  const before = near > 0 ? far(at, spots[near - 1]) : Infinity, after = near < spots.length - 1 ? far(at, spots[near + 1]) : Infinity;
+  let to = before < after ? near : near + 1;
+  if (!canMerge) to = near > mine ? near + 1 : near;
+  if (to > mine) to--;
+  // 通り過ぎただけでは、ほかのアイコンをよけさせない。指が止まってから動かす
+  if (to !== press.want || far(at, press.rest) > 6) {
+    clearTimeout(press.shift);
+    press.want = to; press.rest = at;
+    if (to !== mine) press.shift = setTimeout(() => { if (press?.mode === 'carry') { moveGap(); navigator.vibrate?.(6); } }, REST);
+  }
+}
+function moveGap() {
+  const { seq, node, want } = press;
+  if (want === null) return;
+  clearTimeout(press.shift);
+  seq.splice(seq.indexOf(node), 1); seq.splice(want, 0, node);
+  press.want = null;
+  settle();
+}
+function putDown(ok) {
+  const { seq, slot, over: onto, ghost, dwell, node } = press;
+  clearTimeout(dwell); clearTimeout(press.shift);
+  if (ok && !onto) moveGap();
+  ghost.parentElement.remove();
+  node.classList.remove('gap'); onto?.classList.remove('onto');
+  dirty = true; // 指を離したあとに作り直す
+  if (!ok) return;
+  const site = slot.items[0];
+  if (openFolder !== null) {
+    const name = openFolder;
+    const items = seq.map(n => n.entry.items[0]), slots = toSlots();
+    slots.find(x => x.folder === name).items = items;
+    state.sites = slots.flatMap(x => x.items);
+    if (onto) {
+      if (slots.length >= MAX_SITES) { arrangeSay(`ホームに並ぶのは${MAX_SITES}個までです`); save(); return; }
+      delete site.group;
+      // 出したものは、フォルダのすぐ後ろに置く。残りが1つならフォルダを解く
+      const rest = items.filter(s => s !== site);
+      if (rest.length === 1) delete rest[0].group;
+      state.sites = slots.flatMap(x => x.folder === name ? [...rest, site] : x.items);
+      if (rest.length < 2) openFolder = null;
+    }
+  } else if (onto) {
+    const target = onto.entry;
+    if (target.folder && target.items.length >= MAX_SITES) { arrangeSay(`1つのフォルダに入るのは${MAX_SITES}個までです`); return; }
+    const name = target.folder || freshName(folderNameFor(target.items[0], site));
+    const slots = seq.map(n => n.entry).filter(x => x !== slot);
+    state.sites = slots.flatMap(x => x === target ? [...x.items, site] : x.items);
+    for (const s of [...target.items, site]) s.group = name;
+  } else state.sites = seq.flatMap(n => n.entry.items);
+  save();
+}
+function arrangeSay(text) {
+  $('arrange-hint').textContent = text;
+  setTimeout(() => { if (arranging) showHint(); }, 3000);
+}
+// 重ねた2つから、フォルダの名前を付ける。あとから変えられる
+function folderNameFor(a, b) {
+  const both = t => t(a) && t(b);
+  if (both(s => /(^|\.)google\.com$/.test(host(s.url)))) return 'Google';
+  if (both(s => /(^|\.)yahoo\.co\.jp$/.test(host(s.url)))) return 'Yahoo!';
+  const kinds = { 動画: ['play', 'tv'], 音楽: ['music'], ニュース: ['news'], 買い物: ['bag', 'card', 'gift'], AI: ['ai', 'bulb'], 読みもの: ['book', 'bookmark'], 開発: ['code'], 食事: ['food'], 移動: ['train', 'map', 'car', 'plane'] };
+  for (const [name, icons] of Object.entries(kinds)) if (both(s => icons.includes(guessIcon(s.url)))) return name;
+  return 'フォルダ';
+}
+function freshName(base, except = null) {
+  const taken = new Set(state.sites.map(s => s.group).filter(g => g && g !== except));
+  let name = base;
+  for (let n = 2; taken.has(name); n++) name = `${base} ${n}`;
+  return name;
+}
+
 // 押したことがすぐ分かるように、押したものだけ残して他を薄くする
 let openTimer;
 function opening(a) {
@@ -74,30 +287,79 @@ function stopOpening() {
 document.addEventListener('visibilitychange', () => { if (!document.hidden) stopOpening(); });
 addEventListener('focus', stopOpening);
 document.addEventListener('pointerdown', stopOpening, true);
-function siteNode(s, i, seen) {
+function siteNode(s, seen) {
   const a = el('a', { className: 'site', href: s.url, draggable: false }, iconNode(s, seen), el('span', { className: 'name', textContent: s.name }));
-  onHold(a, () => openSite(i));
-  quickTap(a);
+  attach(a, { items: [s] });
   return a;
 }
-function renderSites() {
+/* フォルダ: 押すと、中身が同じ弧の上に開く。戻るボタンは親指の付け根に置く */
+let openFolder = null, openedFrom = null, closeWatcher = null, pivotAt = null;
+// Androidの「戻る」でも閉じる（対応しているブラウザだけ）
+function watchBack(run) {
+  unwatchBack();
+  try { const w = closeWatcher = new CloseWatcher(); w.onclose = () => { if (closeWatcher === w) { closeWatcher = null; run(); } }; } catch { closeWatcher = null; }
+}
+function unwatchBack() { const w = closeWatcher; closeWatcher = null; w?.destroy(); }
+function pivotNode() {
+  const inside = openFolder !== null;
+  const b = el('button', { type: 'button', className: 'site back', ariaLabel: arranging && !inside ? '並べ替えを終わる' : `${openFolder}を閉じる` },
+    el('span', { className: 'ico' }, svg(arranging && !inside ? UI.check : UI.close)), el('span', { className: 'name', textContent: arranging && !inside ? '完了' : openFolder }));
+  b.addEventListener('click', () => { if (skipClick) return; if (openFolder !== null) hideFolder(); else stopArrange(); });
+  return b;
+}
+function folderNode(slot) {
+  const seen = new Set();
+  const b = el('button', { type: 'button', className: 'site folder', ariaLabel: `フォルダ ${slot.folder}、${slot.items.length}個` },
+    el('span', { className: 'box' }, ...slot.items.slice(0, 4).map(s => iconNode(s, seen))), el('span', { className: 'name', textContent: slot.folder }));
+  attach(b, slot);
+  return b;
+}
+function showFolder(name, from, keep = null) {
+  const a = from?.getBoundingClientRect();
+  openedFrom = a ? { x: a.left + a.width / 2, y: a.top + a.height / 2 } : null;
+  openFolder = name;
+  renderSites(keep);
+  openedFrom = null;
+  watchBack(arranging ? stopArrange : hideFolder);
+}
+function hideFolder() {
+  if (openFolder === null) return;
+  openFolder = null;
+  if (!arranging) unwatchBack();
+  renderSites();
+}
+function renderSites(keep = null) {
+  // 指で運んでいる途中に作り直すと、つかんでいるものが消えてしまう
+  if (press && !keep) { dirty = true; return; }
   const box = $('sites');
   document.body.classList.toggle('no-labels', !state.labels);
   const w = box.clientWidth, h = box.clientHeight;
   if (!w || !h) return;
+  if (openFolder !== null && (!foldersOn() || !inFolder(openFolder).length)) openFolder = null;
+  const slots = openFolder !== null ? inFolder(openFolder).map(s => ({ items: [s] })) : toSlots();
   const outer = Math.min(w - 90, 300, h - 90);
-  const fan = state.layout !== 'grid' && outer >= 250;
+  const fan = state.layout !== 'grid' && outer >= 250 && slots.length <= MAX_SITES;
   const seen = new Set();
-  const nodes = state.sites.map((s, i) => siteNode(s, i, seen));
+  const nodes = slots.map(slot => slot.folder ? folderNode(slot) : siteNode(slot.items[0], seen));
   if (nodes.length < MAX_SITES) {
     const add = el('button', { type: 'button', className: 'site add' }, el('span', { className: 'ico' }, svg(UI.plus)), el('span', { className: 'name', textContent: '追加' }));
-    add.addEventListener('click', openAdd);
+    add.addEventListener('click', () => openAdd(openFolder));
     nodes.push(add);
   }
+  const back = openFolder !== null || arranging ? pivotNode() : null;
+  if (back && !fan) nodes.push(back);
   // 9個以上は弧を3本にして、少し小さく並べる
   const many = fan && nodes.length > 8;
-  box.className = fan ? (many ? 'fan many' : 'fan') : 'grid';
-  if (!fan) { box.replaceChildren(...nodes); return; }
+  box.className = `${fan ? (many ? 'fan many' : 'fan') : 'grid'}${arranging ? ' arranging' : ''}`;
+  showHint();
+  const fill = (...all) => {
+    for (const n of [...box.children]) if (n !== keep) n.remove();
+    box.append(...all);
+    keep?.classList.add('held');
+    spread(nodes);
+  };
+  pivotAt = null;
+  if (!fan) { fill(...nodes); return; }
 
   // 親指の付け根あたりを中心に、内側から順に並べる。弧の線はアイコンの所だけ抜く
   const left = state.layout === 'left';
@@ -125,13 +387,26 @@ function renderSites() {
       mask.append(make('circle', { cx: x, cy: y, r: many ? 34 : 39, fill: '#000', stroke: 'none' }));
     });
   }
-  box.replaceChildren(arcs, ...nodes);
+  pivotAt = { x: cx, y: cy };
+  if (back) { back.style.left = `${cx}px`; back.style.top = `${cy}px`; nodes.push(back); }
+  fill(arcs, ...nodes);
 }
-new ResizeObserver(renderSites).observe($('sites'));
+// 開いたフォルダの場所から、中身が広がるように見せる
+function spread(nodes) {
+  if (!openedFrom || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  for (const n of nodes) {
+    const to = n.getBoundingClientRect();
+    const dx = openedFrom.x - to.left - to.width / 2, dy = openedFrom.y - to.top - to.height / 2;
+    n.animate([{ translate: `${dx}px ${dy}px`, scale: .4, opacity: 0 }, { translate: '0 0', scale: 1, opacity: 1 }], { duration: 190, easing: 'cubic-bezier(.2, .8, .3, 1)' });
+  }
+}
+$('sites').addEventListener('click', e => { if (skipClick || e.target.closest('.site')) return; if (arranging) stopArrange(); else hideFolder(); });
+new ResizeObserver(() => renderSites()).observe($('sites'));
 // 「ホームに追加」など、別の画面で変わったら反映する
 addEventListener('storage', e => {
   if (e.key === 'home') { load(); applyLook(); renderSites(); renderEngine(); loadHistory(); }
   if (e.key === 'icons') { readIcons(); renderSites(); }
+  if (e.key === 'folders') renderSites();
 });
 
 /* ---------- 追加 ---------- */
@@ -141,8 +416,8 @@ function pickRow(s, seen) {
   b.setAttribute('aria-pressed', at >= 0);
   b.addEventListener('click', () => {
     if (at >= 0) { state.sites.splice(at, 1); save(); } else {
-      const site = addSite(s.url, s.name);
-      if (!site) { $('add-msg').textContent = `登録は${MAX_SITES}個までです。チェックの付いたものを押すと外せます。`; return; }
+      const site = addSite(s.url, s.name, addTo);
+      if (!site) { $('add-msg').textContent = addTo ? `1つのフォルダに入るのは${MAX_SITES}個までです。` : `ホームに並ぶのは${MAX_SITES}個までです。フォルダにまとめると、もっと増やせます。`; return; }
       $('add-msg').textContent = '';
       // URLで足したものは、ページから名前を拾う
       if (s.typed) readPage(s.url).then(p => { if (p.name && site.name === host(s.url) && state.sites.includes(site)) { site.name = p.name; save(); renderSites(); renderAdd(); } });
@@ -169,7 +444,10 @@ function renderAdd() {
   $('add-list').replaceChildren(...out);
   $('add-dialog').scrollTop = top;
 }
-async function openAdd() {
+let addTo = null; // 追加先のフォルダ
+async function openAdd(group = null) {
+  addTo = group;
+  $('add-title').textContent = group ? `「${group}」に追加` : 'サイトを追加';
   $('settings').close();
   $('add-q').value = ''; $('add-msg').textContent = ''; openTabs = [];
   renderAdd();
@@ -213,8 +491,12 @@ function openSite(i) {
   $('site-url').value = s.url;
   $('site-name').value = s.name;
   $('site-error').textContent = '';
-  $('site-left').disabled = i <= 0;
-  $('site-right').disabled = i >= state.sites.length - 1;
+  const slots = toSlots(), slot = slots.find(x => x.items.includes(s)), row = slot.folder ? slot.items : slots, at = row.indexOf(slot.folder ? s : slot);
+  $('site-left').disabled = at <= 0;
+  $('site-right').disabled = at >= row.length - 1;
+  const names = [...new Set(state.sites.map(x => x.group).filter(Boolean))];
+  $('site-group-row').hidden = !names.length;
+  $('site-group').replaceChildren(...['', ...names].map(n => el('option', { value: n, textContent: n || 'なし', selected: n === (s.group || '') })));
   renderIconPicker();
   $('site-dialog').showModal();
 }
@@ -223,17 +505,71 @@ $('site-form').addEventListener('submit', e => {
   e.preventDefault();
   const url = toUrl($('site-url').value.trim());
   if (!url) { $('site-error').textContent = 'URLを確認してください（例: example.com）'; return; }
-  state.sites[editing] = { name: $('site-name').value.trim() || knownOf(url)?.[0] || host(url), url, icon: chosen || guessIcon(url), line: chosen !== null };
+  state.sites[editing] = { name: $('site-name').value.trim() || knownOf(url)?.[0] || host(url), url, icon: chosen || guessIcon(url), line: chosen !== null, ...($('site-group').value && { group: $('site-group').value }) };
   closeSite();
 });
+// 見えている並びの中で1つ動かす。フォルダの中のものは、フォルダの中で動く
+function moveIn(list, item, step) {
+  const i = list.indexOf(item), to = Math.max(0, Math.min(list.length - 1, i + step));
+  list.splice(to, 0, list.splice(i, 1)[0]);
+}
 function moveSite(step) {
-  const [s] = state.sites.splice(editing, 1);
-  state.sites.splice(editing + step, 0, s);
+  const s = state.sites[editing], slots = toSlots(), slot = slots.find(x => x.items.includes(s));
+  if (slot.folder) moveIn(slot.items, s, step); else moveIn(slots, slot, step);
+  state.sites = slots.flatMap(x => x.items);
   closeSite();
 }
 $('site-left').addEventListener('click', () => moveSite(-1));
 $('site-right').addEventListener('click', () => moveSite(1));
 $('site-delete').addEventListener('click', () => { state.sites.splice(editing, 1); closeSite(); });
+
+/* ---------- フォルダの編集 ---------- */
+let editingFolder = null; // null は新しく作るとき
+function openFolderDialog(name) {
+  editingFolder = name;
+  $('folder-title').textContent = name === null ? 'フォルダを作る' : 'フォルダを編集';
+  $('folder-name').value = name ?? '';
+  $('folder-name').placeholder = 'フォルダ';
+  $('folder-error').textContent = '';
+  $('folder-move').hidden = name === null || !foldersOn();
+  const seen = new Set();
+  $('folder-sites').replaceChildren(...state.sites.map((s, i) => {
+    const other = s.group && s.group !== name ? `（今は「${s.group}」）` : '';
+    const box = el('input', { type: 'checkbox', value: i, checked: name !== null && s.group === name });
+    return el('label', {}, box, iconNode(s, seen), `${s.name}${other}`);
+  }));
+  $('folder-dialog').showModal();
+  $('folder-dialog').scrollTop = 0;
+}
+function closeFolderDialog() {
+  save(); renderSites();
+  if ($('settings').open) renderSettings();
+  $('folder-dialog').close();
+}
+$('folder-form').addEventListener('submit', e => {
+  e.preventDefault();
+  const picked = [...$('folder-sites').querySelectorAll('input:checked')].map(b => state.sites[b.value]);
+  if (!picked.length) { $('folder-error').textContent = '入れるサイトを選んでください'; return; }
+  if (picked.length > MAX_SITES) { $('folder-error').textContent = `1つのフォルダに入るのは${MAX_SITES}個までです`; return; }
+  const name = freshName($('folder-name').value.trim() || 'フォルダ', editingFolder);
+  for (const s of state.sites) if (editingFolder !== null && s.group === editingFolder) delete s.group;
+  for (const s of picked) s.group = name;
+  // 新しく作ったのに表示がオフだと、何も変わらず分かりにくいのでオンにする
+  if (editingFolder === null && !foldersOn()) localStorage.removeItem('folders');
+  if (openFolder !== null) openFolder = openFolder === editingFolder ? name : null;
+  closeFolderDialog();
+});
+$('folder-delete').addEventListener('click', () => {
+  for (const s of inFolder(editingFolder)) delete s.group;
+  openFolder = null;
+  closeFolderDialog();
+});
+for (const [id, step] of [['folder-left', -1], ['folder-right', 1]]) $(id).addEventListener('click', () => {
+  const slots = toSlots();
+  moveIn(slots, slots.find(x => x.folder === editingFolder), step);
+  state.sites = slots.flatMap(x => x.items);
+  closeFolderDialog();
+});
 
 /* ---------- 検索 ---------- */
 let engine, typing = false, best = null;
@@ -444,6 +780,8 @@ function hideHost(h) {
   save(); update();
   say(`${h} を候補から外しました。設定の「検索」で戻せます。`);
 }
+$('q').addEventListener('focus', () => { stopArrange(); hideFolder(); });
+$('arrange-start').addEventListener('click', () => { $('settings').close(); startArrange(); });
 for (const type of ['input', 'focus', 'blur']) $('q').addEventListener(type, update);
 $('suggest').addEventListener('click', e => { if (e.target === $('suggest')) { $('q').value = ''; $('q').blur(); update(); } });
 addEventListener('pageshow', e => { if (e.persisted) { wantHistory(); stopOpening(); $('q').value = ''; $('q').blur(); update(); } });
@@ -504,6 +842,7 @@ function renderSettings() {
   $('set-show').replaceChildren(
     checkbox(state.clock, on => { state.clock = on; applyLook(); }, '時計と日付'),
     checkbox(state.labels, on => { state.labels = on; renderSites(); }, 'サイトの名前'),
+    checkbox(foldersOn(), on => { if (on) localStorage.removeItem('folders'); else localStorage.setItem('folders', 'off'); renderSites(); }, 'フォルダにまとめる'),
     checkbox(state.realIcons, on => { state.realIcons = on; renderSites(); renderEngine(); }, 'サイト本来のアイコン'));
   // 検索
   const seen = new Set();
@@ -539,7 +878,7 @@ function renderSettings() {
   // サイト
   const seen3 = new Set();
   $('site-list').replaceChildren(...state.sites.map((s, i) => {
-    const b = el('button', { type: 'button', className: 'pick' }, iconNode(s, seen3), el('b', { textContent: s.name }), el('small', { textContent: '編集' }));
+    const b = el('button', { type: 'button', className: 'pick' }, iconNode(s, seen3), el('b', { textContent: s.name }), el('small', { textContent: s.group ? `${s.group}・編集` : '編集' }));
     b.addEventListener('click', () => openSite(i));
     return b;
   }));
@@ -571,7 +910,8 @@ $('custom-form').addEventListener('submit', e => {
 $('open-settings').addEventListener('click', async () => {
   if (!historyAsked) { historyAsked = true; await loadHistory(); }
   $('settings-msg').textContent = ''; renderSettings(); $('settings').showModal(); $('settings').scrollTop = 0; });
-$('add-open').addEventListener('click', openAdd);
+$('add-open').addEventListener('click', () => openAdd());
+$('folder-new').addEventListener('click', () => openFolderDialog(null));
 $('icons-reload').addEventListener('click', () => {
   iconCache = {}; pages.clear();
   try { localStorage.removeItem('icons'); } catch {}

@@ -31,4 +31,17 @@ with sync_playwright() as p:
     f = home(); f.evaluate("document.getElementById('open-settings').click()"); page.wait_for_timeout(300); shot("settings")
     f = home(); f.evaluate("document.getElementById('settings').close?.();openAdd()"); page.wait_for_timeout(400)
     f.evaluate("openTabs=[];renderAdd()"); shot("add")
+    group = "for(const s of state.sites)if(['Gmail','地図','Googleドライブ','Googleカレンダー','Google翻訳'].includes(s.name))s.group='Google'"
+    f = home("state.sites=['YouTube','Gmail','Claude','Googleマップ','Yahoo!ニュース','X','Amazon','Googleドライブ','Googleカレンダー','Google翻訳'].map(known);state.sites[3].name='地図';" + group); shot("folder")
+    # 並べ替えモードで、アイコンを別のアイコンに重ねているところ
+    mid = lambda n: (lambda b: (b["x"] + b["width"] / 2, b["y"] + b["height"] / 2))(f.locator(".site", has_text=n).bounding_box())
+    cdp = ctx.new_cdp_session(page)
+    touch = lambda t, p=None: cdp.send("Input.dispatchTouchEvent", {"type": t, "touchPoints": [{"x": p[0], "y": p[1]}] if p else []})
+    (x, y), (tx, ty) = mid("Amazon"), mid("Claude")
+    touch("touchStart", (x, y)); page.wait_for_timeout(600)
+    for k in range(1, 11):
+        touch("touchMove", (x + (tx - 14 - x) * k / 10, y + (ty - 14 - y) * k / 10)); page.wait_for_timeout(15)
+    page.wait_for_timeout(300); shot("arrange")
+    touch("touchCancel"); page.wait_for_timeout(100); f.evaluate("stopArrange()"); page.wait_for_timeout(200)
+    f.evaluate("document.querySelector('.folder').click()"); page.wait_for_timeout(500); shot("folder-open")
     ctx.close()

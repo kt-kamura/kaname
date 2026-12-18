@@ -4,7 +4,7 @@
   pip install playwright && playwright install chromium
   python3 tests/smoke.py
 """
-import hashlib, json, pathlib, sys, tempfile
+import hashlib, json, pathlib, re, sys, tempfile
 from playwright.sync_api import sync_playwright
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -130,6 +130,93 @@ with sync_playwright() as p:
     f = home()
     check("サイトを追加", "メルカリ" in f.evaluate("state.sites.map(s=>s.name)"))
 
+    # フォルダ
+    names = lambda: f.locator("#sites .name").all_inner_texts()
+    f.locator("#open-settings").tap(); f.locator("[data-tab=site]").tap(); f.locator("#folder-new").tap()
+    f.fill("#folder-name", "Google")
+    for n in ("Gmail", "地図"):
+        f.locator("#folder-sites label", has_text=n).locator("input").check()
+    f.locator("#folder-form .primary").tap(); f.locator("#settings [data-close]").tap()
+    check("フォルダ: 作る", names().count("Google") == 1 and "Gmail" not in names(), names())
+    f.locator(".folder").tap(); page.wait_for_timeout(300)
+    check("フォルダ: 開く", names() == ["Gmail", "地図", "追加", "Google"], names())
+    f.locator(".site.add").tap(); f.fill("#add-q", "ほんやく"); f.locator(".pick", has_text="Google翻訳").tap(); f.locator("#add-dialog [data-close]").tap()
+    check("フォルダ: 中に追加", "Google翻訳" in names(), names())
+    f.locator(".site.back").tap()
+    check("フォルダ: 閉じる", "Amazon" in names() and "Gmail" not in names(), names())
+    f.locator(".folder").tap(); page.wait_for_timeout(300)
+    check("フォルダ: 中のサイトを開く", after(lambda: f.locator(".site", has_text="Gmail").tap()) == ["https://mail.google.com/"])
+    f = home(); f.fill("#q", "gma")
+    check("フォルダ: 中のサイトも補完", f.inner_text("#rest") == "il", f.inner_text("#rest"))
+    f.fill("#q", ""); f.evaluate("document.activeElement.blur()")
+    def toggle(on):
+        f.locator("#open-settings").tap(); f.locator("[data-tab=look]").tap()
+        f.get_by_label("フォルダにまとめる").set_checked(on); f.locator("#settings [data-close]").tap()
+    toggle(False); f = home()
+    check("フォルダ: オフなら普通に並ぶ", "Gmail" in names() and f.locator(".folder").count() == 0, names())
+    toggle(True)
+    check("フォルダ: オンに戻すと元どおり", f.locator(".folder").count() == 1 and "Gmail" not in names(), names())
+
+    # 指で並べ替える
+    at = lambda name: (lambda b: (b["x"] + b["width"] / 2, b["y"] + b["height"] / 2))(f.locator(".site", has_text=re.compile(f"^{re.escape(name)}$")).bounding_box())
+    def finger(start, *path, hold=0, rest=0, lift=True):
+        send = lambda t, p=None: cdp.send("Input.dispatchTouchEvent", {"type": t, "touchPoints": [] if p is None else [{"x": p[0], "y": p[1]}]})
+        cdp = ctx.new_cdp_session(page)
+        send("touchStart", start); page.wait_for_timeout(hold or 30)
+        x, y = start
+        for tx, ty in path:
+            for k in range(1, 11):
+                send("touchMove", (x + (tx - x) * k / 10, y + (ty - y) * k / 10)); page.wait_for_timeout(12)
+            x, y = tx, ty
+        page.wait_for_timeout(rest)
+        if lift:
+            send("touchEnd"); page.wait_for_timeout(350)
+        return lambda: (send("touchEnd"), page.wait_for_timeout(350))
+    order = lambda: [n for n in f.evaluate("toSlots().map(x=>x.folder||x.items[0].name)")]
+    url = page.url
+
+    check("すべらせてフォルダの中を選ぶ", after(lambda: finger(at("Google"), (at("Google")[0] - 30, at("Google")[1] - 30), (400, 500), (lambda: (300, 300))(), rest=50)) == [], "何もない所")
+    f.evaluate("hideFolder()"); page.wait_for_timeout(100)
+    g = at("Google"); f.locator(".folder").tap(); page.wait_for_timeout(300); target = at("Gmail"); f.locator(".back").tap(); page.wait_for_timeout(100)
+    check("すべらせて離すと開く", after(lambda: finger(g, (g[0] - 20, g[1] - 20), target, rest=80)) == ["https://mail.google.com/"])
+    f = home()
+    before = order()
+    lift = finger(at("YouTube"), hold=600, lift=False)
+    check("長押しで並べ替えモード", f.evaluate("arranging") and f.locator("#arrange-hint").is_visible())
+    lift()
+    check("長押しして離しても、開かずモードのまま", page.url == url and f.evaluate("arranging") and not f.evaluate("document.querySelector('dialog[open]')"))
+    finger(at("Claude"))
+    check("モードの中で押すと編集", f.evaluate("document.getElementById('site-dialog').open")); f.locator("#site-dialog [data-close]").tap()
+    a, b = at("YouTube"), at("X")
+    c = at(before[before.index("X") + 1])
+    finger(a, ((b[0] + c[0]) / 2, (b[1] + c[1]) / 2))
+    now = order()
+    check("運んで並べ替え", now != before and sorted(now) == sorted(before) and abs(now.index("YouTube") - before.index("X")) <= 1, [before, now])
+    finger(at("ニュース"), at("X"), rest=500)
+    check("重ねるとフォルダ", "フォルダ" in order() and "X" not in order() and "ニュース" not in order(), order())
+    finger(at("Amazon"), at("フォルダ"), rest=500)
+    check("フォルダに重ねると中に入る", f.evaluate("inFolder('フォルダ').length") == 3)
+    f.locator(".site.back").tap(); page.wait_for_timeout(150)
+    check("完了で終わる", not f.evaluate("arranging") and f.locator(".site.add").is_visible())
+    f.locator(".folder", has_text="フォルダ").tap(); page.wait_for_timeout(300)
+    x = at("Amazon"); pv = at("フォルダ")
+    finger(x, pv, hold=600, rest=100)
+    check("フォルダの外に出す", f.evaluate("inFolder('フォルダ').length") == 2 and "Amazon" not in names(), names())
+    finger(at("X"), at("フォルダ"), rest=100)
+    check("残り1つでフォルダを解く", "フォルダ" not in order() and "X" in order() and "ニュース" in order(), order())
+    f.evaluate("stopArrange()"); f = home()
+    check("並びが残る", "フォルダ" not in order() and len(order()) == len(before), order())
+    f.evaluate("state.layout='grid';save();renderSites()"); page.wait_for_timeout(100)
+    before = order(); finger(at(before[0]), at(before[2]), (at(before[2])[0] + 40, at(before[2])[1]), hold=600)
+    check("横並びでも並べ替え", order() != before and sorted(order()) == sorted(before), order())
+    finger(at(order()[0]) if order()[0] != "Google" else at(order()[1]), at("メルカリ"), rest=500)
+    check("横並びでも重ねてフォルダ", len(order()) == len(before) - 1, order())
+    f.evaluate("stopArrange();state.layout='right';for(const s of state.sites)if(s.group!=='Google')delete s.group;save();renderSites()"); page.wait_for_timeout(100)
+    f.evaluate("for(let i=0;i<9;i++)addSite('https://s'+i+'.example.com/','s'+i);renderSites()")
+    f.evaluate("window.n=state.sites.length;localStorage.setItem('folders','off');renderSites()")
+    check("フォルダ: 多すぎてもオフで全部出る", f.locator("a.site").count() == f.evaluate("n"))
+    f.evaluate("localStorage.removeItem('folders');state.sites=state.sites.filter(s=>!/example/.test(s.url));save();renderSites()")
+
     # 保存と読み込み
     f.locator("#open-settings").tap(); f.locator("[data-tab=keep]").tap()
     with page.expect_download() as d:
@@ -137,7 +224,7 @@ with sync_playwright() as p:
     saved = tempfile.mktemp(".json"); d.value.save_as(saved)
     f.evaluate("state.sites=[];save()")
     f.set_input_files("#restore-file", saved); page.wait_for_timeout(300)
-    check("設定の保存と読み込み", "メルカリ" in f.evaluate("state.sites.map(s=>s.name)"))
+    check("設定の保存と読み込み", "メルカリ" in f.evaluate("state.sites.map(s=>s.name)") and f.locator(".folder").count() == 1)
 
     # 別の画面で追加
     pop = ctx.new_page()

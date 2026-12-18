@@ -1,7 +1,8 @@
 'use strict';
 // ホームと「ホームに追加」の両方で使う部分
 const $ = id => document.getElementById(id);
-const MAX_SITES = 16;
+const MAX_SITES = 16;  // 1つの画面（ホームか、フォルダの中）に並ぶ数
+const MAX_TOTAL = 64;
 const known = name => { const k = KNOWN.find(k => k[0] === name); return { name: k[0], url: k[1], icon: k[3] }; };
 const state = {
   sites: ['YouTube', 'Gmail', 'Claude', 'Googleマップ', 'Yahoo!ニュース', 'X', 'Amazon'].map(known)
@@ -153,10 +154,25 @@ function iconNode({ url, icon, name, line }, seen = new Set(), canFetch = true) 
 
 /* ---------- 登録 ---------- */
 const findSite = url => state.sites.findIndex(s => s.url === url);
-function addSite(url, name) {
-  if (state.sites.length >= MAX_SITES) return null;
+/* フォルダ: サイトは1列のまま持ち、group が同じものをまとめて見せる。
+   オンオフは別に保存する（古い「Kanameに追加」の画面が設定を書き直しても消えないように） */
+const foldersOn = () => { try { return localStorage.getItem('folders') !== 'off'; } catch { return true; } };
+function toSlots() {
+  const slots = [], byName = new Map();
+  for (const s of state.sites) {
+    if (!s.group || !foldersOn()) { slots.push({ items: [s] }); continue; }
+    let f = byName.get(s.group);
+    if (!f) { f = { folder: s.group, items: [] }; byName.set(s.group, f); slots.push(f); }
+    f.items.push(s);
+  }
+  return slots;
+}
+const inFolder = name => state.sites.filter(s => s.group === name);
+function addSite(url, name, group) {
+  if (state.sites.length >= MAX_TOTAL || (group ? inFolder(group) : toSlots()).length >= MAX_SITES) return null;
   const k = knownOf(url);
   const site = { url, name: (k && k[1] === url ? k[0] : name?.trim().slice(0, 24)) || k?.[0] || host(url), icon: guessIcon(url) };
+  if (group) site.group = group;
   state.sites.push(site);
   save();
   return site;

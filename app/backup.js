@@ -4,7 +4,7 @@ const isWeb = u => { try { return /^https?:$/.test(new URL(u).protocol); } catch
 const isImg = d => typeof d === 'string' && /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(d);
 
 function pack(full) {
-  const out = { app: 'kaname', home: state };
+  const out = { app: 'kaname', home: state, folders: foldersOn() };
   if (full) { readIcons(); out.icons = iconCache; out.wall = wall || null; }
   return JSON.stringify(out);
 }
@@ -13,8 +13,8 @@ function unpack(text) {
   const data = JSON.parse(text), h = data.home;
   if (!['kaname', 'my-home'].includes(data.app) || !h || !Array.isArray(h.sites)) throw new Error('not a backup');
   const next = {}, strs = a => Array.isArray(a) ? a.filter(x => typeof x === 'string') : [];
-  next.sites = h.sites.filter(s => s && isWeb(s.url) && typeof s.name === 'string').slice(0, MAX_SITES)
-    .map(s => ({ name: s.name, url: s.url, icon: String(s.icon || 'globe'), line: !!s.line }));
+  next.sites = h.sites.filter(s => s && isWeb(s.url) && typeof s.name === 'string').slice(0, MAX_TOTAL)
+    .map(s => ({ name: s.name, url: s.url, icon: String(s.icon || 'globe'), line: !!s.line, ...(typeof s.group === 'string' && s.group && { group: s.group.slice(0, 24) }) }));
   next.custom = (Array.isArray(h.custom) ? h.custom : []).filter(e => e && isWeb(e.url) && e.url.includes('%s') && typeof e.name === 'string' && typeof e.id === 'string')
     .map(e => ({ id: e.id, name: e.name, icon: 'globe', url: e.url }));
   next.engines = strs(h.engines); next.hidden = strs(h.hidden);
@@ -27,6 +27,7 @@ function unpack(text) {
   Object.assign(state, next);
   if (!save()) throw new Error('full');
   try {
+    if (data.folders === false) localStorage.setItem('folders', 'off'); else localStorage.removeItem('folders');
     if (data.icons) localStorage.setItem('icons', JSON.stringify(Object.fromEntries(Object.entries(data.icons).filter(([u, i]) => isWeb(u) && i && isImg(i.d)))));
     if ('wall' in data) { if (isImg(data.wall)) localStorage.setItem('wall', data.wall); else localStorage.removeItem('wall'); }
   } catch {}
