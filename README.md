@@ -178,7 +178,7 @@ tests/        smoke.py
 ```sh
 # 1. app/ の中を変える
 # 2. 版を上げてビルドする
-python3 tools/build.py 7.0.1
+python3 tools/build.py 1.0.1
 # 3. 実際の拡張機能として動かして確かめる
 pip install playwright && playwright install chromium
 python3 tests/smoke.py

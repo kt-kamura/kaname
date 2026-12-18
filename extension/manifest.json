@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Kaname",
-  "version": "7.0.0",
+  "version": "1.0.0",
   "description": "片手で使える、Androidブラウザ向けの新しいタブ",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA1QtNcsqsfwUbYBVZv/aHzsjNtx4imouZPFQq6ZJcb41ffLCVsvuBtYnTvCzFJEWh6MR4gJuDOCL1d1ln0zyROt9n2zCcnaH5VXC4p6HEH8XR25xg65QmDBIRfjXCN/TNOEyazPOavhtDUPiQr4slM+rdS8UkedBqigkhE1A6vx48Xvvl3ZOK1SgqDUQiNoopUjfkYPlZo4Lr3fvgNrx/KgSXYWedf3LdgIfbZSQfghUTVNV1J30n+D5/JlRKGfeWZT43m9eMtcLxBOjDJ70DlaKo8lnGm1usKXS07Lnll+bHlqg8iPXs/7WBe/kt+2+Fwp9819qzQEoaNR+wy8QCiwIDAQAB",
   "icons": {

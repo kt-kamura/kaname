@@ -148,8 +148,14 @@ with sync_playwright() as p:
     check("隔離: 拡張機能のAPIがない", f.evaluate("typeof chrome.bookmarks === 'undefined' && typeof chrome.tabs.create === 'undefined'"))
     check("隔離: 直接は通信できない", f.evaluate("new Promise(r=>{const x=new XMLHttpRequest();x.onload=()=>r(false);x.onerror=()=>r(true);try{x.open('GET','https://example.com/');x.send()}catch{r(true)}})"))
     check("隔離: javascript: を開かない", after(lambda: f.evaluate("kaname.open('javascript:alert(1)')")) == [])
-    f.evaluate("localStorage.setItem('kaname:code','x')"); page.wait_for_timeout(100)
-    check("隔離: 本体の保存場所を書き換えられない", page.evaluate("localStorage.getItem('kaname:code')") != 'x')
+    f.evaluate("localStorage.setItem('kaname:1:code','x')"); page.wait_for_timeout(100)
+    check("隔離: 本体の保存場所を書き換えられない", page.evaluate("localStorage.getItem('kaname:1:code')") != 'x')
+
+    # 番号の大きい試作版が残っていても、今の版で動く
+    page.evaluate("localStorage.setItem('kaname:code', JSON.stringify({version:'7.0.0',order:[],files:{}}))")
+    f = home()
+    now = json.loads((ROOT / "app/release.json").read_text())["version"]
+    check("試作版の残りを使わない", f.evaluate("kaname.version") == now and "メルカリ" in f.evaluate("state.sites.map(s=>s.name)"))
 
     # 更新
     update = lambda: page.evaluate("""([raw, files]) => {
@@ -158,7 +164,7 @@ with sync_playwright() as p:
         return checkUpdate(true).then(r => r, e => ({ error: String(e) }));
     }""", [RAW, remote])
     remote.update(make_release("99.0.0", break_hash=True)); r = update()
-    check("更新: 中身が合わなければ使わない", "error" in r and '99.0.0' not in page.evaluate("localStorage.getItem('kaname:code')"), r)
+    check("更新: 中身が合わなければ使わない", "error" in r and '99.0.0' not in page.evaluate("localStorage.getItem('kaname:1:code')"), r)
     remote.update(make_release("99.0.0", shell=99))
     check("更新: 世代が違えば入れ直しを案内", update().get("needsInstall") is True)
     remote.update(make_release("99.0.0", index_html=('<div id="home">', '<div id="home" data-new="1">'))); update()

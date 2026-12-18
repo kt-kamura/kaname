@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """app/ を変えたあとに実行する。
 
-  python3 tools/build.py 7.0.1
+  python3 tools/build.py 1.0.1
 
 app/release.json（版と各ファイルのハッシュ）を作り、extension/app/ に写して、
 dist/kaname.zip を作り直す。push すると、入れてある Kaname が自動で新しくなる。
@@ -16,7 +16,7 @@ SHELL = int(re.search(r"const SHELL = (\d+)", (EXT / "shell.js").read_text("utf-
 old = json.loads((APP / "release.json").read_text("utf-8")) if (APP / "release.json").exists() else {"version": "0.0.0"}
 version = sys.argv[1] if len(sys.argv) > 1 else old["version"]
 if not re.fullmatch(r"\d+\.\d+\.\d+", version):
-    sys.exit("版は 7.0.1 のような形にしてください")
+    sys.exit("版は 1.0.1 のような形にしてください")
 
 files = {n: hashlib.sha256((APP / n).read_bytes()).hexdigest() for n in ["index.html", "style.css", *ORDER]}
 if files != old.get("files") and version == old["version"]:

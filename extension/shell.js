@@ -14,6 +14,8 @@ const read = key => { try { return JSON.parse(localStorage.getItem(key)); } catc
 const write = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); return true; } catch { return false; } };
 
 /* ---------- どの版を動かすか ---------- */
+// 1.0.0 より前の試作版（7.0.0 など番号の大きいもの）が残っていても使わない
+for (const k of ['code', 'bad', 'checked']) localStorage.removeItem(`kaname:${k}`);
 function newer(a, b) { // a が b より新しいか
   const [x, y] = [a, b].map(v => String(v).split('.').map(Number));
   for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0);
@@ -28,7 +30,7 @@ async function bundled() {
 }
 let running = null;
 async function choose() {
-  const saved = read('kaname:code'), bad = read('kaname:bad');
+  const saved = read('kaname:1:code'), bad = read('kaname:1:bad');
   const mine = chrome.runtime.getManifest().version;
   // 入れ直したZIPのほうが新しければそちらを使う。起動に失敗した版は使わない
   if (saved && saved.version !== bad && !newer(mine, saved.version)) return { ...saved, downloaded: true };
@@ -54,31 +56,31 @@ function giveUp(why) {
   console.error('Kaname:', running.version, why);
   if (state !== 'booting' || !running.downloaded) return;
   state = 'failed';
-  if (write('kaname:bad', running.version)) location.reload();
+  if (write('kaname:1:bad', running.version)) location.reload();
 }
 
 /* ---------- 更新 ---------- */
 const hex = async text => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))].map(b => b.toString(16).padStart(2, '0')).join('');
 async function checkUpdate(force = false) {
-  if (!force && Date.now() - (read('kaname:checked') || 0) < CHECK_EVERY) return null;
+  if (!force && Date.now() - (read('kaname:1:checked') || 0) < CHECK_EVERY) return null;
   const get = async name => {
     const r = await fetch(SOURCE + name, { cache: 'no-cache', credentials: 'omit' });
     if (!r.ok) throw new Error(`${name}: ${r.status}`);
     return r.text();
   };
   const release = JSON.parse(await get('release.json'));
-  write('kaname:checked', Date.now());
+  write('kaname:1:checked', Date.now());
   const version = release.version;
   if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error('bad version');
   if (release.shell > SHELL) return { version, needsInstall: true };
-  if (!newer(version, running.version) || version === read('kaname:bad') || read('kaname:code')?.version === version) return { version };
+  if (!newer(version, running.version) || version === read('kaname:1:bad') || read('kaname:1:code')?.version === version) return { version };
   const files = {};
   for (const [name, sum] of Object.entries(release.files)) {
     files[name] = await get(name);
     // 配信の途中で新旧が混ざったものを使わない
     if (await hex(files[name]) !== sum) throw new Error(`${name}: 内容が一致しません`);
   }
-  if (!write('kaname:code', { version, order: release.order, files })) throw new Error('full');
+  if (!write('kaname:1:code', { version, order: release.order, files })) throw new Error('full');
   return { version };
 }
 
@@ -121,7 +123,7 @@ addEventListener('message', async e => {
     state = 'ready';
     clearTimeout(watchdog);
     // ZIPに入っている版も保存しておき、次からの起動を速くする
-    if (!running.downloaded && running.version !== read('kaname:bad')) write('kaname:code', { version: running.version, order: running.order, files: running.files });
+    if (!running.downloaded && running.version !== read('kaname:1:bad')) write('kaname:1:code', { version: running.version, order: running.order, files: running.files });
     setTimeout(() => checkUpdate().catch(err => console.warn('Kaname: 更新を確認できませんでした', err)), 3000);
   } else if (m.type === 'failed') giveUp(m.message);
   else if (m.type === 'call' && Object.hasOwn(methods, m.method)) {
