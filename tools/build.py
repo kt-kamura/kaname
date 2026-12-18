@@ -11,7 +11,9 @@ import hashlib, json, pathlib, re, shutil, sys, zipfile
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 APP, EXT, DIST = ROOT / "app", ROOT / "extension", ROOT / "dist"
 ORDER = ["data.js", "core.js", "history.js", "app.js", "backup.js"]
-SHELL = int(re.search(r"const SHELL = (\d+)", (EXT / "shell.js").read_text("utf-8"))[1])
+# app/ が動くのに必要な外側の世代（extension/shell.js の SHELL）。
+# 古い外側でも動くうちは上げない。上げると、古い外側には入れ直しの案内だけが出る
+NEEDS_SHELL = 1
 
 old = json.loads((APP / "release.json").read_text("utf-8")) if (APP / "release.json").exists() else {"version": "0.0.0"}
 version = sys.argv[1] if len(sys.argv) > 1 else old["version"]
@@ -21,7 +23,7 @@ if not re.fullmatch(r"\d+\.\d+\.\d+", version):
 files = {n: hashlib.sha256((APP / n).read_bytes()).hexdigest() for n in ["index.html", "style.css", *ORDER]}
 if files != old.get("files") and version == old["version"]:
     sys.exit(f"中身が変わっています。{old['version']} より新しい版を指定してください")
-release = {"version": version, "shell": SHELL, "order": ORDER, "files": files}
+release = {"version": version, "shell": NEEDS_SHELL, "order": ORDER, "files": files}
 (APP / "release.json").write_text(json.dumps(release, indent=2) + "\n", "utf-8")
 
 manifest = EXT / "manifest.json"

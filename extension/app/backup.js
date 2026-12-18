@@ -4,7 +4,7 @@ const isWeb = u => { try { return /^https?:$/.test(new URL(u).protocol); } catch
 const isImg = d => typeof d === 'string' && /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(d);
 
 function pack(full) {
-  const out = { app: 'kaname', home: state, folders: foldersOn() };
+  const out = { app: 'kaname', home: state, folders: foldersOn(), startup: startup() };
   if (full) { readIcons(); out.icons = iconCache; out.wall = wall || null; }
   return JSON.stringify(out);
 }
@@ -28,6 +28,8 @@ function unpack(text) {
   if (!save()) throw new Error('full');
   try {
     if (data.folders === false) localStorage.setItem('folders', 'off'); else localStorage.removeItem('folders');
+    const st = data.startup;
+    if (st && typeof st === 'object') saveStartup({ home: st.home !== false, ntp: st.ntp !== false, away: [3, 10, 60, 600].includes(st.away) ? st.away : 10 });
     if (data.icons) localStorage.setItem('icons', JSON.stringify(Object.fromEntries(Object.entries(data.icons).filter(([u, i]) => isWeb(u) && i && isImg(i.d)))));
     if ('wall' in data) { if (isImg(data.wall)) localStorage.setItem('wall', data.wall); else localStorage.removeItem('wall'); }
   } catch {}

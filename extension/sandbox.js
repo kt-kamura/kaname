@@ -45,7 +45,7 @@
     else if (m.type === 'boot' && !started) { started = true; boot(m); }
   });
 
-  function boot({ files, order, version, data, base }) {
+  function boot({ files, order, version, data, base, shell }) {
     stored = new Map(Object.entries(data));
     define('chrome', {
       history: { search: q => call('history', q) },
@@ -53,9 +53,10 @@
       runtime: { getURL: p => base + p },
     });
     define('kaname', {
-      version,
+      version, shell,
       open: (url, newTab = false) => send({ type: 'open', url: String(url), newTab }),
       saveFile: (name, text) => send({ type: 'save', name, text }),
+      startupLog: () => call('startupLog'),
       checkUpdate: () => call('checkUpdate'),
       ready: () => send({ type: 'ready' }),
     });

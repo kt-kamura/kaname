@@ -1,5 +1,5 @@
 {
-  "version": "1.1.0",
+  "version": "1.2.0",
   "shell": 1,
   "order": [
     "data.js",
@@ -9,12 +9,12 @@
     "backup.js"
   ],
   "files": {
-    "index.html": "b96e56c0b5986c7e66405ea3e0cb7cfa26dd0dc2a816f46dcf2b9e69b1eba337",
-    "style.css": "b6d1328b3adaaff5a13848d1543ff35608c893592c3971c2661d834b52dc9a79",
+    "index.html": "952e04f1e71182df429be9cbbe9113e99da869560056d7b9fe120a026ae354d2",
+    "style.css": "440fb6deeb6713e398b657e37cbd738815d592fca380f686a98ee884b65e3b75",
     "data.js": "2754b17ba32ae2894785c76d7a30dfc32a8f08d4d50cfaf6391e8a675a942a3c",
     "core.js": "b7df47000b5964656b9f57f58cf48e49649ac005d20574ab02ad880744b238c4",
     "history.js": "82a954dff6f0f26d32b798c2395c81e79ff7345c0c3f4687e25d536a9d6c96cd",
-    "app.js": "00b015fdae610ee601cf6a8885ab4cfd6bef213b4d06fc6e5ecf89728669ffb8",
-    "backup.js": "4417ed5f211c60b3bfdf4c814248230a284aaa93b0c5b192ce3372fb583e09f7"
+    "app.js": "9c3335753e5b10f373de967e85f53afbec28784bdf15b7a4791b9cd597b0f6e4",
+    "backup.js": "a527d478c7205f5a9634687e9a60180412ddce72c68651e22c190d25a4f2f625"
   }
 }

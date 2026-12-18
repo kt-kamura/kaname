@@ -875,6 +875,14 @@ function renderSettings() {
     });
     return el('div', { className: 'custom-row' }, el('span', { textContent: e.name }), del);
   }));
+  // アプリを開いたとき
+  const can = kaname.shell >= 2, start = startup();
+  $('startup-on').hidden = !can; $('startup-off').hidden = can;
+  $('set-startup').replaceChildren(
+    checkbox(start.home, on => { saveStartup({ home: on }); $('away-row').hidden = !on; }, '開くたびにKanameを出す'),
+    checkbox(start.ntp, on => saveStartup({ ntp: on }), '標準のホームが出たらKanameに替える'));
+  $('away-row').hidden = !start.home;
+  $('set-away').replaceChildren(...[[3, '3秒以上'], [10, '10秒以上'], [60, '1分以上'], [600, '10分以上']].map(([v, t]) => el('option', { value: v, textContent: t, selected: start.away === v })));
   // サイト
   const seen3 = new Set();
   $('site-list').replaceChildren(...state.sites.map((s, i) => {
@@ -884,6 +892,16 @@ function renderSettings() {
   }));
 }
 for (const b of document.querySelectorAll('[data-tab]')) b.addEventListener('click', () => { tab = b.dataset.tab; $('settings-msg').textContent = ''; renderSettings(); $('settings').scrollTop = 0; });
+const startup = () => { let s = {}; try { s = JSON.parse(localStorage.getItem('startup')) || {}; } catch {} return { home: true, ntp: true, away: 10, ...s }; };
+const saveStartup = change => { let s = {}; try { s = JSON.parse(localStorage.getItem('startup')) || {}; } catch {} localStorage.setItem('startup', JSON.stringify({ ...s, ...change })); };
+$('set-away').addEventListener('change', () => saveStartup({ away: +$('set-away').value }));
+$('startup-log').addEventListener('click', async () => {
+  try {
+    const lines = await kaname.startupLog();
+    await navigator.clipboard.writeText([`Kaname ${kaname.version}`, navigator.userAgent, JSON.stringify(startup()), ...lines].join('\n'));
+    $('settings-msg').textContent = `${lines.length}件の記録をコピーしました。見たページのURLは入っていません。`;
+  } catch { $('settings-msg').textContent = '記録を読めませんでした'; }
+});
 $('hidden-form').addEventListener('submit', e => {
   e.preventDefault();
   const url = toUrl($('hidden-host').value.trim());

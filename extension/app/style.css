@@ -152,7 +152,7 @@ summary { min-height: 48px; display: flex; align-items: center; text-decoration:
 .many .folder .box { width: 38px; height: 38px; padding: 4px; gap: 2px; }
 .many .folder .box .ico, .many .folder .box svg { width: 13px; height: 13px; }
 .site.back .name { color: var(--ink); }
-form label select { display: block; width: 100%; height: 48px; margin-top: 4px; padding: 0 12px; border: 1px solid var(--line); border-radius: 12px; background: #000; color: var(--ink); font-size: 16px; }
+form label select, .field select { display: block; width: 100%; height: 48px; margin-top: 4px; padding: 0 12px; border: 1px solid var(--line); border-radius: 12px; background: #000; color: var(--ink); font-size: 16px; }
 #folder-title { padding: 20px 0 12px; }
 #folder-sites { margin-top: 6px; }
 #folder-form .bottom { position: sticky; bottom: calc(-1 * env(safe-area-inset-bottom) - 20px); padding: 10px 0 20px; background: var(--sheet); }
@@ -179,3 +179,4 @@ form label select { display: block; width: 100%; height: 48px; margin-top: 4px; 
 #carry .name { visibility: hidden; }
 .site.onto > * { opacity: .3; }
 #arrange-hint { text-wrap: balance; word-break: auto-phrase; }
+.field { display: block; margin: 8px 0; font-size: 14px; color: var(--sub); }

@@ -4,7 +4,7 @@
    2. 枠の中からの頼みごとを、決まったものだけ引き受ける
    3. 裏で新しい本体を取っておき、次に開いたときに切り替える */
 const SOURCE = 'https://raw.githubusercontent.com/kt-kamura/kaname/main/app/';
-const SHELL = 1;                 // この外側が対応できる本体の世代。app/release.json の shell と比べる
+const SHELL = 2;                 // この外側が対応できる本体の世代。app/release.json の shell と比べる
 const CHECK_EVERY = 10 * 60e3;   // 更新を見に行く間隔
 const frame = document.getElementById('frame');
 const post = (msg, transfer) => frame.contentWindow.postMessage(msg, '*', transfer);
@@ -49,7 +49,9 @@ async function boot() {
   }
   state = 'booting';
   if (running.downloaded) watchdog = setTimeout(() => { if (!document.hidden) giveUp('timeout'); }, 8000);
-  post({ type: 'boot', files: running.files, order: running.order, version: running.version, data, base: chrome.runtime.getURL('') });
+  const startup = localStorage.getItem('startup');
+  if (startup !== null) shareStartup(startup);
+  post({ type: 'boot', files: running.files, order: running.order, version: running.version, data, base: chrome.runtime.getURL(''), shell: SHELL });
 }
 // 取ってきた版が起動できなければ印を付け、ZIPに入っている版に戻す
 function giveUp(why) {
@@ -84,6 +86,17 @@ async function checkUpdate(force = false) {
   return { version };
 }
 
+/* アプリを開いたときの設定は、裏で動く background.js にも渡す */
+async function shareStartup(text) {
+  let value = {};
+  try { value = JSON.parse(text) || {}; } catch {}
+  await chrome.storage.local.set({ startup: value });
+  chrome.runtime.sendMessage({ type: 'startup' }).catch(() => {});
+}
+const iAmHere = () => chrome.runtime.sendMessage({ type: 'here' }).catch(() => {});
+iAmHere();
+document.addEventListener('visibilitychange', () => { if (!document.hidden) iAmHere(); });
+
 /* ---------- 頼みごと ---------- */
 const isWeb = url => { try { return /^https?:$/.test(new URL(url).protocol); } catch { return false; } };
 const methods = {
@@ -102,6 +115,7 @@ const methods = {
   clipRead: () => navigator.clipboard.readText(),
   clipWrite: text => navigator.clipboard.writeText(text),
   checkUpdate: () => checkUpdate(true),
+  startupLog: async () => (await chrome.storage.local.get('log')).log || [],
 };
 addEventListener('message', async e => {
   if (e.source !== frame.contentWindow) return;
@@ -112,6 +126,7 @@ addEventListener('message', async e => {
     if (m.newTab) chrome.tabs.create({ url: m.url, active: false }); else location.href = m.url;
   } else if (m.type === 'set') {
     if (typeof m.key !== 'string' || own(m.key)) return;
+    if (m.key === 'startup') shareStartup(m.value);
     try { if (m.value === null) localStorage.removeItem(m.key); else localStorage.setItem(m.key, m.value); } catch (err) { console.error(err); }
   } else if (m.type === 'save') {
     const a = document.createElement('a');

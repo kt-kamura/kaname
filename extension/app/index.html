@@ -105,6 +105,13 @@
     <div class="row"><button type="button" id="arrange-start">並べ替える</button></div>
     <div class="row"><button type="button" id="icons-reload">アイコンを取り直す</button></div>
     <p class="hint">サイトを開いているときに、ブラウザのメニューからこの拡張機能を押しても追加できます。</p>
+    <fieldset><legend>アプリを開いたとき</legend>
+      <div id="startup-on"><div id="set-startup" class="checks one"></div>
+        <label id="away-row" class="field">離れていた時間<select id="set-away"></select></label>
+        <p class="hint">短くすると、ほかのアプリを少し見て戻ったときもホームになります。見ていたページは別のタブに残ります。</p>
+        <button type="button" id="startup-log" class="wide">うまく動かないときの記録をコピー</button></div>
+      <p id="startup-off" class="hint">開くたびにKanameを出すには、新しいZIP（1.2.0以降）の入れ直しが必要です。先に「保存」で設定をファイルに残してください。</p>
+    </fieldset>
     <fieldset><legend>このホームのURL</legend>
       <p class="hint">起動時に標準のホームが出るときは、ブラウザの「ホームページ」設定に貼り付けてください。</p>
       <button type="button" id="copy-url" class="wide">URLをコピー</button>

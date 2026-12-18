@@ -4,7 +4,7 @@
   pip install playwright && playwright install chromium
   python3 tests/smoke.py
 """
-import hashlib, json, pathlib, re, sys, tempfile
+import hashlib, http.server, json, pathlib, re, sys, tempfile, threading
 from playwright.sync_api import sync_playwright
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -13,6 +13,19 @@ BASE = "chrome-extension://fihpbnhllinghlnoopmhgabomfhcaeaj/"
 HOME = BASE + "newtab.html"
 RAW = "https://raw.githubusercontent.com/kt-kamura/kaname/main/app/"
 failed = []
+
+
+class Page(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200); self.send_header("Content-Type", "text/html"); self.end_headers(); self.wfile.write(b"<title>read</title>ok")
+
+    def log_message(self, *_):
+        pass
+
+
+server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Page)
+threading.Thread(target=server.serve_forever, daemon=True).start()
+LOCAL = f"http://127.0.0.1:{server.server_port}"
 
 
 def check(name, ok, info=""):
@@ -231,6 +244,51 @@ with sync_playwright() as p:
     pop.add_init_script("chrome.tabs.query=async()=>[{url:'https://example.com/pop',title:'題名 | サイト'}]")
     pop.goto(BASE + "popup.html"); pop.wait_for_timeout(300); pop.click("#add"); pop.wait_for_timeout(300); pop.close()
     check("ブラウザのメニューから追加", "題名" in f.evaluate("state.sites.map(s=>s.name)"))
+
+    # アプリを開いたとき
+    sw = ctx.service_workers[0] if ctx.service_workers else ctx.wait_for_event("serviceworker")
+    tabs = lambda: sw.evaluate("chrome.tabs.query({}).then(t=>t.map(x=>[x.active,(x.url||'').slice(0,60)]))")
+    active = lambda: next(u for a, u in tabs() if a)
+    idle = lambda: page.wait_for_timeout(2700)
+    web = ctx.new_page(); web.goto(LOCAL + "/read"); web.bring_to_front(); idle()
+    # 画面から離れて戻ったことにする（テスト用のブラウザでは、画面は隠れたことにならない）
+    leave = lambda ms: sw.evaluate("""async ms => {
+        const [tab] = await chrome.tabs.query({ active: true });
+        await chrome.scripting.executeScript({ target: { tabId: tab.id }, args: [ms], func: async ms => {
+            let hidden = true;
+            Object.defineProperty(document, 'hidden', { get: () => hidden, configurable: true });
+            document.dispatchEvent(new Event('visibilitychange'));
+            await new Promise(r => setTimeout(r, ms));
+            hidden = false;
+            document.dispatchEvent(new Event('visibilitychange'));
+        } });
+    }""", ms)
+    n = len(tabs())
+    reg = sw.evaluate("chrome.scripting.getRegisteredContentScripts().then(r=>r.map(x=>x.id))")
+    check("開いたとき: 見張りが入っている", reg == ["wake"], reg)
+    sw.evaluate("wake('試験', 4000)"); check("開いたとき: 短い間ならそのまま", active().startswith(LOCAL), tabs())
+    sw.evaluate("lastSwitch=Date.now();wake('試験', 60000)"); check("開いたとき: タブの切り替えではそのまま", active().startswith(LOCAL))
+    idle(); sw.evaluate("lastCreated=Date.now();wake('試験', 60000)"); check("開いたとき: リンクから開いたならそのまま", active().startswith(LOCAL))
+    idle(); sw.evaluate("wake('試験', 60000)")
+    check("開いたとき: 開いているKanameを出す", "newtab" in active() and len(tabs()) == n, tabs())
+    sw.evaluate("chrome.storage.local.set({startup:{away:2}})")
+    web.bring_to_front(); idle(); leave(2500); page.wait_for_timeout(1500)
+    check("開いたとき: 離れて戻るとページ側の見張りが気づく", "newtab" in active(), sw.evaluate("chrome.storage.local.get('log').then(r=>r.log.slice(-3))"))
+    sw.evaluate("chrome.storage.local.remove('startup')")
+    f = home(); f.locator("#open-settings").tap(); f.locator("[data-tab=site]").tap()
+    f.get_by_label("開くたびにKanameを出す").uncheck(); page.wait_for_timeout(200)
+    web.bring_to_front(); idle(); sw.evaluate("wake('試験', 60000)")
+    check("開いたとき: オフなら何もしない", active().startswith(LOCAL), tabs())
+    page.bring_to_front(); f.get_by_label("開くたびにKanameを出す").check(); f.locator("#set-away").select_option("3"); page.wait_for_timeout(200)
+    check("開いたとき: 設定が伝わる", sw.evaluate("settings()")["away"] == 3)
+    check("開いたとき: 記録に見たページのURLを残さない", "127.0.0.1" not in " ".join(sw.evaluate("chrome.storage.local.get('log').then(r=>r.log)")))
+    # 標準のホームの代わりに chrome://version を使う
+    sw.evaluate("chrome.storage.local.set({startup:{urls:['chrome://version','chrome://newtab']}})")
+    web.goto("chrome://version"); web.wait_for_timeout(1500)
+    check("標準のホームをKanameに替える", web.url == HOME, web.url)
+    web.goto("chrome://newtab"); web.wait_for_timeout(1500)
+    check("Kanameが出ているなら替えない", sw.evaluate("chrome.storage.local.get('log').then(r=>r.log.filter(x=>x.includes('替えた')).length)") == 1)
+    web.close(); page.bring_to_front(); sw.evaluate("chrome.storage.local.remove('startup')")
 
     # 隔離: 枠の中のコードは、拡張機能の権限にも通信にも直接は触れない
     check("隔離: 拡張機能のAPIがない", f.evaluate("typeof chrome.bookmarks === 'undefined' && typeof chrome.tabs.create === 'undefined'"))
